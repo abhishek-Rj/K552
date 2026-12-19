@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut devices = Vec::new();
     let mut all_keys = AttributeSet::<Key>::new();
     for p in &paths {
-        let dev = Device::open(p)?;
+        let dev = Device::open(p).map_err(|e| format!("open {p}: {e}"))?;
         if let Some(keys) = dev.supported_keys() {
             for k in keys.iter() {
                 all_keys.insert(k);
@@ -72,15 +72,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         devices.push(dev);
     }
 
-    let mut vdev = VirtualDeviceBuilder::new()?
-        .name("k552_filtered")
-        .with_keys(&all_keys)?
-        .build()?;
+    let mut vdev = VirtualDeviceBuilder::new()
+        .and_then(|b| b.name("k552_filtered").with_keys(&all_keys))
+        .and_then(|b| b.build())
+        .map_err(|e| format!("create virtual keyboard (uinput): {e}"))?;
 
     // One reader thread per interface, all feeding the same channel.
     let (tx, rx) = channel::<(InputEvent, Instant)>();
-    for mut dev in devices {
-        dev.grab()?;
+    for (p, mut dev) in paths.iter().zip(devices) {
+        dev.grab().map_err(|e| format!("grab {p}: {e}"))?;
         let tx = tx.clone();
         thread::spawn(move || {
             loop {
